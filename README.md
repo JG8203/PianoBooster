@@ -9,7 +9,7 @@ Please update all your bookmarks and [update](https://docs.github.com/en/free-pr
 
 # INTRODUCTION
 
-**PianoBooster** is a MIDI and MusicXML player that displays the musical notes AND teaches you how to
+**PianoBooster** is a MIDI, MuseScore and MusicXML player that displays the musical notes AND teaches you how to
 play the piano.
 The difference between playing along to a CD or a standard MIDI file
 is that Piano Booster listens and reacts to what you are playing on a
@@ -48,7 +48,7 @@ the Piano Booster MIDI setup menu.
 **PianoBooster** now comes with a music teaching course called Booster Music.
 The MIDI files for this course are in a folder called `BoosterMusicBooks` located in the `Music` folder on your PC.
 The Booster Music teaching course is also available on the [Piano Booster website](<https://www.pianobooster.org/>).
-Choose **File → Open** to load a MIDI, karaoke or solo piano [MusicXML score](doc/native-musicxml.md). Use **View → Show Written Notation** to see written rhythms for MusicXML scores.
+Choose **File → Open** to load a MIDI, karaoke or solo piano [MuseScore or MusicXML score](doc/native-musicxml.md). Use **View → Show Written Notation** to see written rhythms for MuseScore and MusicXML scores.
 
 Finally choose the skill level, if you want to
 just listen to the MIDI music  - select 'listen', to play along with a MIDI keyboard with

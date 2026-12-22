@@ -247,6 +247,8 @@ if(APPLE)
         ${PIANOBOOSTER_MOC_SRCS} ${PIANOBOOSTER_RC_SRCS}
         ${PIANOBOOSTER_UI_HDRS} ${PIANOBOOSTER_RCS} )
 
+    set_target_properties(pianobooster PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
     add_custom_target(install-translations cp -R -v ${CMAKE_CURRENT_BINARY_DIR}/translations/*.qm ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.app/Contents/Resources/translations)
 
 endif(APPLE)
@@ -380,7 +382,7 @@ else()
     find_package(libzip CONFIG REQUIRED)
     set(ZIP_LIBRARY libzip::zip)
 endif()
-add_library(written_score STATIC WrittenScore.cpp WrittenScore.h)
+add_library(written_score STATIC WrittenScore.cpp WrittenScore.h MuseScoreReader.cpp)
 target_compile_features(written_score PUBLIC cxx_std_17)
 target_link_libraries(written_score PUBLIC ${QT_PACKAGE_NAME}::Core ${QT_PACKAGE_NAME}::Xml ${ZIP_LIBRARY})
 target_link_libraries(pianobooster written_score)

@@ -214,6 +214,8 @@ private:
     QAction *m_setupMidiAct;
     QAction *m_setupKeyboardAct;
     QAction *m_sidePanelStateAct;
+    bool eventFilter(QObject *object, QEvent *event) override;
+    bool m_startupPending = true;
     QString m_startupScore;
     QAction *m_writtenAction = nullptr;
     QAction *m_viewPianoKeyboard;

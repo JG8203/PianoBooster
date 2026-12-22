@@ -137,11 +137,31 @@ QtWindow::QtWindow()
 
     readSettings();
 
-    QTimer::singleShot(100, this, [&](){
+    qApp->installEventFilter(this);
+    QTimer::singleShot(100, this, [this](){
+        m_startupPending = false;
         QString songName = m_startupScore.isEmpty() ? m_settings->value("CurrentSong").toString() : m_startupScore;
         if (!songName.isEmpty())
             m_settings->openSongFile( songName );
     });
+}
+
+bool QtWindow::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == qApp && event->type() == QEvent::FileOpen) {
+        const auto path = static_cast<QFileOpenEvent *>(event)->file();
+        if (MusicXml::supported(path)) {
+            if (m_startupPending)
+                m_startupScore = path;
+            else {
+                m_settings->openSongFile(path);
+                if (QFileInfo(m_settings->getCurrentSongLongFileName()) == QFileInfo(path))
+                    setCurrentFile(path);
+            }
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(object, event);
 }
 
 void QtWindow::init()
@@ -561,7 +581,7 @@ void QtWindow::help()
     tr("<h3>Setting Up</h3>") %
     tr("<p>First use the <i>Setup/MIDI Setup</i> menu and in the dialog box select the MIDI input and MIDI "
        "output interfaces that match your hardware. ") %
-    tr("Use <i>File/Open</i> to open a MIDI, karaoke or solo piano MusicXML file. "
+    tr("Use <i>File/Open</i> to open a MIDI, karaoke or solo piano MusicXML or MuseScore file. "
        "Now select whether you want to just <i>listen</i> to the music or "
        "<i>play along</i> on the piano keyboard by setting the <i>skill</i> level on the side panel. Finally when "
        "you are ready click the <i>play icon</i> (or press the <i>space bar</i>) to roll the music.") %
@@ -661,7 +681,7 @@ void QtWindow::open()
     const auto currentSong = QFileInfo(m_settings->getCurrentSongLongFileName());
     const auto dir = currentSong.isFile() ? currentSong.path() : QDir::homePath();
     const auto fileName = QFileDialog::getOpenFileName(this,tr("Open Song"),
-                            dir, tr("Songs") + " (*.mid *.MID *.midi *.MIDI *.kar *.KAR *.xml *.XML *.musicxml *.MUSICXML *.mxl *.MXL)");
+                            dir, tr("Songs") + " (*.mid *.MID *.midi *.MIDI *.kar *.KAR *.xml *.XML *.musicxml *.MUSICXML *.mxl *.MXL *.mscz *.MSCZ *.mscx *.MSCX)");
     if (!fileName.isEmpty()) {
         m_settings->openSongFile(fileName);
         if (QFileInfo(m_settings->getCurrentSongLongFileName()) == QFileInfo(fileName))

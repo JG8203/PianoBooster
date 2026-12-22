@@ -330,7 +330,7 @@ void CSettings::openSongFile(const QString & filename)
         QString error;
         m_pendingScore = MusicXml::load(filename, error);
         if (!m_pendingScore) {
-            QMessageBox::warning(m_mainWindow, tr("MusicXML import"), error);
+            QMessageBox::warning(m_mainWindow, tr("Score import"), error);
             return;
         }
         m_pendingPath = QFileInfo(filename).absoluteFilePath();
@@ -519,7 +519,7 @@ void CSettings::setCurrentSongName(const QString & name)
         score = path == m_pendingPath && m_pendingScore ? m_pendingScore : MusicXml::load(path, error);
         if (!score) {
             m_guiSidePanel->setSongName(m_currentSongName);
-            QMessageBox::warning(m_mainWindow, tr("MusicXML import"), error);
+            QMessageBox::warning(m_mainWindow, tr("Score import"), error);
             return;
         }
     }
@@ -531,7 +531,7 @@ void CSettings::setCurrentSongName(const QString & name)
 
     m_song->loadSong(getCurrentSongLongFileName(), score);
     if (score && !score->score.warnings.isEmpty())
-        QMessageBox::information(m_mainWindow, tr("MusicXML import"), score->score.warnings.join("\n"));
+        QMessageBox::information(m_mainWindow, tr("Score import"), score->score.warnings.join("\n"));
     loadSongSettings();
 
     m_guiSidePanel->refresh();

@@ -9,6 +9,7 @@
 #include <zip.h>
 
 namespace MusicXml {
+void readMuseScore(QDomElement root, WrittenScore &score);
 namespace {
 constexpr int limit = 32 * 1024 * 1024;
 void require(bool ok, QString message) {
@@ -59,27 +60,42 @@ QDomDocument parse(const QByteArray &data) {
 QByteArray unpack(const QString &path) {
   std::unique_ptr<zip_t, decltype(&zip_discard)> z(
       zip_open(path.toUtf8().constData(), ZIP_RDONLY, nullptr), zip_discard);
-  require(bool(z), "Cannot open MXL archive");
+  require(bool(z), "Cannot open score archive");
   auto read = [&](QByteArray name) {
     zip_stat_t s;
     require(!name.isEmpty() && !name.startsWith('/') && !name.contains("..") &&
                 !name.contains('\\') && !name.contains(char(0)) &&
                 zip_stat(z.get(), name.constData(), 0, &s) == 0 && s.size > 0 &&
                 s.size <= limit,
-            "Invalid or oversized MXL entry");
+            "Invalid or oversized score archive entry");
     std::unique_ptr<zip_file_t, decltype(&zip_fclose)> file(
         zip_fopen(z.get(), name.constData(), 0), zip_fclose);
     QByteArray data(int(s.size), 0);
     require(file && zip_fread(file.get(), data.data(), s.size) == data.size(),
-            "Cannot read MXL entry");
+            "Cannot read score archive entry");
     return data;
   };
+  const bool muse = path.endsWith(".mscz", Qt::CaseInsensitive);
+  if (muse && zip_name_locate(z.get(), "META-INF/container.xml", 0) < 0) {
+    QByteArray entry;
+    for (zip_int64_t i = 0; i < zip_get_num_entries(z.get(), 0); ++i) {
+      QByteArray name(zip_get_name(z.get(), i, 0));
+      if (!name.contains('/') && name.toLower().endsWith(".mscx")) {
+        require(entry.isEmpty(), "Ambiguous MuseScore archive");
+        entry = name;
+      }
+    }
+    return read(entry);
+  }
   auto container = parse(read("META-INF/container.xml"));
-  return read(container.documentElement()
-                  .firstChildElement("rootfiles")
-                  .firstChildElement("rootfile")
-                  .attribute("full-path")
-                  .toUtf8());
+  auto files = container.documentElement().firstChildElement("rootfiles");
+  for (auto f = files.firstChildElement("rootfile"); !f.isNull();
+       f = f.nextSiblingElement("rootfile")) {
+    auto name = f.attribute("full-path");
+    if (!muse || name.endsWith(".mscx", Qt::CaseInsensitive))
+      return read(name.toUtf8());
+  }
+  throw QString("Missing score in archive");
 }
 int gcd(int a, int b) {
   while (b) {
@@ -273,7 +289,7 @@ void readScore(QDomElement root, WrittenScore &s) {
 }
 } // namespace
 bool supported(const QString &path) {
-  return QStringList({"xml", "musicxml", "mxl"})
+  return QStringList({"xml", "musicxml", "mxl", "mscz", "mscx"})
       .contains(QFileInfo(path).suffix().toLower());
 }
 bool discover(const QString &path) {
@@ -292,7 +308,8 @@ Session load(const QString &path, QString &error) {
   error.clear();
   try {
     QByteArray data;
-    if (path.endsWith(".mxl", Qt::CaseInsensitive))
+    if (path.endsWith(".mxl", Qt::CaseInsensitive) ||
+        path.endsWith(".mscz", Qt::CaseInsensitive))
       data = unpack(path);
     else {
       QFile file(path);
@@ -302,7 +319,12 @@ Session load(const QString &path, QString &error) {
       require(data.size() <= limit, "Score exceeds 32 MiB");
     }
     auto result = std::make_shared<ScoreSession>();
-    readScore(parse(data).documentElement(), result->score);
+    auto root = parse(data).documentElement();
+    if (path.endsWith(".mscz", Qt::CaseInsensitive) ||
+        path.endsWith(".mscx", Qt::CaseInsensitive))
+      readMuseScore(root, result->score);
+    else
+      readScore(root, result->score);
     result->traverse();
     return result;
   } catch (const QString &e) {

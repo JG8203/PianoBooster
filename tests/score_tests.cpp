@@ -15,22 +15,71 @@ void archive(QString path, const QByteArray &score, const QByteArray &entry) {
   CHECK(z);
   QByteArray manifest = "<container><rootfiles><rootfile full-path=\"" + entry +
                         "\"/></rootfiles></container>";
+  const bool muse = path.endsWith(".mscz");
+  if (muse)
+    manifest.replace("<rootfiles>",
+                     "<rootfiles><rootfile full-path=\"score_style.mss\"/>");
   auto add = [z](const char *name, const QByteArray &bytes) {
     auto source = zip_source_buffer(z, bytes.constData(), bytes.size(), 0);
     CHECK(source && zip_file_add(z, name, source, 0) >= 0);
   };
   add("META-INF/container.xml", manifest);
-  add("music/score.xml", score);
+  add(muse ? "score.mscx" : "music/score.xml", score);
   CHECK(zip_close(z) == 0);
 }
-int main(int, char **argv) {
+int main(int argc, char **argv) {
   using namespace MusicXml;
   QString error;
+  if (argc > 2 && QByteArray(argv[1]) == "--scan") {
+    int failures = 0;
+    for (int i = 2; i < argc; ++i) {
+      auto session = load(QString::fromLocal8Bit(argv[i]), error);
+      if (!session) {
+        qWarning("%d: %s", i - 2, qPrintable(error));
+        ++failures;
+      } else
+        qInfo("%d: %d notes, %d measures", i - 2, int(session->notes.size()),
+              int(session->visits.size()));
+    }
+    return failures ? 1 : 0;
+  }
   QTemporaryDir tmp;
   CHECK(tmp.isValid());
   QFile sample(QString::fromLocal8Bit(argv[1]) + "/piano.musicxml");
   CHECK(sample.open(QIODevice::ReadOnly));
   auto bytes = sample.readAll();
+  auto mscx = QString::fromLocal8Bit(argv[1]) + "/piano.mscx";
+  QFile muse(mscx);
+  CHECK(muse.open(QIODevice::ReadOnly));
+  auto data = muse.readAll();
+  auto mscz = tmp.filePath("practice.mscz");
+  archive(mscz, data, "score.mscx");
+  CHECK(discover(mscz) && supported("SCORE.MSCZ"));
+  for (auto file : {mscx, mscz}) {
+    auto session = load(file, error);
+    CHECK(session && session->score.title == "Staff crossing");
+    auto &first = session->moments.first();
+    CHECK(session->targets(first, true, false).first().pitch == 67);
+    CHECK(session->targets(first, false, true).size() == 2);
+    CHECK(first.direction.bpm == 90);
+    auto bar = session->atBar(1);
+    auto q = session->score.resolution;
+    CHECK(bar == 4 * q);
+    const auto &next = session->moments.at(session->indexAt(bar));
+    CHECK(next.attacks.size() == 1 && next.releases.isEmpty());
+    auto note = session->notes.at(next.attacks.first());
+    CHECK(note->alter == -1 && note->diatonic == 29 && note->length * 3 == q);
+    CHECK(session->score.measures[1].notes[2].alter == 1);
+    CHECK(session->score.measures[1].notes[4].start == q * 5 / 2);
+    CHECK(session->moments.last().time == 8 * q);
+  }
+  archive(mscz, data, "missing.mscx");
+  CHECK(!load(mscz, error));
+  archive(mscz, QByteArray(data).replace("</Part>", "</Part><Part/>"),
+          "score.mscx");
+  CHECK(!load(mscz, error) && error.contains("single part"));
+  archive(mscz, QByteArray(data).replace("4.40", "3.60"), "score.mscx");
+  CHECK(load(mscz, error));
   auto path = tmp.filePath("sample.xml");
   auto read = [&](QByteArray xml) {
     QFile f(path);

@@ -48,7 +48,7 @@ void CSong::loadSong(const QString & filename, MusicXml::Session score)
         QString error;
         score = MusicXml::load(filename, error);
         if (!score) {
-            ppLogError("MusicXML: %s", qPrintable(error));
+            ppLogError("Score import: %s", qPrintable(error));
             return;
         }
     }

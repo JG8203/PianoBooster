@@ -33,6 +33,7 @@ FORMS    =  src/GuiTopBar.ui \
 RESOURCES  = src/application.qrc
 
 SOURCES   = src/WrittenScore.cpp \
+            src/MuseScoreReader.cpp \
             src/QtMain.cpp  \
             src/QtWindow.cpp \
             src/GuiTopBar.cpp \
