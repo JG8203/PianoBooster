@@ -6,4 +6,5 @@ endif(COMMAND cmake_policy)
 # set project's name
 PROJECT( pianobooster )
 
+include(CTest)
 ADD_SUBDIRECTORY(src build)

@@ -138,7 +138,7 @@ QtWindow::QtWindow()
     readSettings();
 
     QTimer::singleShot(100, this, [&](){
-        QString songName = m_settings->value("CurrentSong").toString();
+        QString songName = m_startupScore.isEmpty() ? m_settings->value("CurrentSong").toString() : m_startupScore;
         if (!songName.isEmpty())
             m_settings->openSongFile( songName );
     });
@@ -166,7 +166,7 @@ QtWindow::~QtWindow()
 //! @brief               Displays the usage
 void QtWindow::displayUsage()
 {
-    fprintf(stdout, "Usage: pianobooster [flags] [midifile]\n");
+    fprintf(stdout, "Usage: pianobooster [flags] [song]\n");
     fprintf(stdout, "  -d, --debug             Increase the debug level.\n");
     fprintf(stdout, "      --Xnote-length      Displays the note length (experimental)\n");
     fprintf(stdout, "  -h, --help              Displays this help message.\n");
@@ -218,7 +218,10 @@ void QtWindow::decodeMidiFileArg(const QString &arg)
                  tr("Cannot open \"%1\"").arg(QString(fileInfo.absoluteFilePath())));
         exit(1);
     }
-        else if ( !(fileInfo.fileName().endsWith(".mid", Qt::CaseInsensitive ) ||
+    else if (MusicXml::supported(arg)) {
+        m_startupScore = fileInfo.absoluteFilePath();
+    }
+    else if ( !(fileInfo.fileName().endsWith(".mid", Qt::CaseInsensitive ) ||
              fileInfo.fileName().endsWith(".midi", Qt::CaseInsensitive ) ||
              fileInfo.fileName().endsWith(".kar", Qt::CaseInsensitive )) )
     {
@@ -427,6 +430,15 @@ void QtWindow::createMenus()
     m_viewMenu->addAction(m_sidePanelStateAct);
     m_viewMenu->addAction(m_fullScreenStateAct);
     m_viewMenu->addAction(m_viewPianoKeyboard);
+    m_writtenAction = m_viewMenu->addAction(tr("Show Written Notation"));
+    m_writtenAction->setCheckable(true);
+    m_writtenAction->setEnabled(false);
+    m_writtenAction->setChecked(m_settings->value("View/WrittenNotation", false).toBool());
+    connect(m_writtenAction, &QAction::toggled, this, [this](bool enabled) {
+        m_settings->setValue("View/WrittenNotation", enabled);
+        m_song->refreshScroll();
+        m_song->forceScoreRedraw();
+    });
 
     m_songMenu = menuBar()->addMenu(tr("&Song"));
     m_songMenu->setToolTipsVisible(true);
@@ -549,7 +561,7 @@ void QtWindow::help()
     tr("<h3>Setting Up</h3>") %
     tr("<p>First use the <i>Setup/MIDI Setup</i> menu and in the dialog box select the MIDI input and MIDI "
        "output interfaces that match your hardware. ") %
-    tr("Next use <i>File/Open</i> to open the MIDI file \".mid\" or a karaoke \".kar\" file. "
+    tr("Use <i>File/Open</i> to open a MIDI, karaoke or solo piano MusicXML file. "
        "Now select whether you want to just <i>listen</i> to the music or "
        "<i>play along</i> on the piano keyboard by setting the <i>skill</i> level on the side panel. Finally when "
        "you are ready click the <i>play icon</i> (or press the <i>space bar</i>) to roll the music.") %
@@ -648,11 +660,12 @@ void QtWindow::open()
 
     const auto currentSong = QFileInfo(m_settings->getCurrentSongLongFileName());
     const auto dir = currentSong.isFile() ? currentSong.path() : QDir::homePath();
-    const auto fileName = QFileDialog::getOpenFileName(this,tr("Open MIDI File"),
-                            dir, tr("MIDI Files") + " (*.mid *.MID *.midi *.MIDI *.kar *.KAR)");
+    const auto fileName = QFileDialog::getOpenFileName(this,tr("Open Song"),
+                            dir, tr("Songs") + " (*.mid *.MID *.midi *.MIDI *.kar *.KAR *.xml *.XML *.musicxml *.MUSICXML *.mxl *.MXL)");
     if (!fileName.isEmpty()) {
         m_settings->openSongFile(fileName);
-        setCurrentFile(fileName);
+        if (QFileInfo(m_settings->getCurrentSongLongFileName()) == QFileInfo(fileName))
+            setCurrentFile(fileName);
     }
     m_song->flushMidiInput();
     m_glWidget->startTimerEvent();

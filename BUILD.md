@@ -2,8 +2,8 @@
 
 Ensure that the following packages are installed:
 
-- For Qt5: `build-essential`, `cmake`, `pkg-config`, `libftgl-dev`, `qtbase5-dev`, `qttools5-dev`, `librtmidi-dev` , `libfluidsynth-dev`, `fluid-soundfont-gm`
-- For Qt6: `build-essential`, `cmake`, `pkg-config`, `libftgl-dev`, `qt6-base-dev`, `libqt6core5compat6-dev`, `qt6-tools-dev`, `qt6-tools-dev-tools`, `qt6-l10n-tools`, `librtmidi-dev` , `libfluidsynth-dev`, `fluid-soundfont-gm`
+- For Qt5: `build-essential`, `cmake`, `libzip-dev`, `pkg-config`, `libftgl-dev`, `qtbase5-dev`, `qttools5-dev`, `librtmidi-dev` , `libfluidsynth-dev`, `fluid-soundfont-gm`
+- For Qt6: `build-essential`, `cmake`, `libzip-dev`, `pkg-config`, `libftgl-dev`, `qt6-base-dev`, `libqt6core5compat6-dev`, `qt6-tools-dev`, `qt6-tools-dev-tools`, `qt6-l10n-tools`, `librtmidi-dev` , `libfluidsynth-dev`, `fluid-soundfont-gm`
 
 
 To generate a project makefile using CMake, create a build folder
@@ -38,7 +38,7 @@ Install the latest Xcode (from Apple Developer Connection, free registration req
 
 Install CMake and QT libraries via Homebrew:
 
-`$ brew install cmake qt5 ftgl pkg-config fluid-synth`
+`$ brew install cmake libzip qt5 ftgl pkg-config fluid-synth`
 
 To generate the project makefile first create a `build` directory
 and then from that directory type:
@@ -62,7 +62,7 @@ To make a self contained application bundle use QT's macdeployqt tool (included 
 
 # Build instructions for Windows
 
-To compile in Windows install the Open Source version of Qt and CMake.
+Use a C++17 compiler and install libzip with its CMake package for your toolchain. To compile in Windows install the Open Source version of Qt and CMake.
 When installing Qt select the option to download and install the MinGW compiler. Open the Qt Command Prompt and change to the "PianoBooster" source code directory and then create a `build` directory and then from that directory type:
 
 `cmake.exe -G "MinGW Makefiles" ..`
@@ -99,3 +99,20 @@ However the following build options below can be changed by using the `-D` flag 
 **NO_CHANGELOG**: Do not install changelog [Default: OFF].
 
 **WITH_MAN**: Install man page [Default: OFF].
+
+
+## MusicXML tests
+
+From the repository root, run the following commands with CMake 3.16 or later.
+Choose Qt5 or Qt6 to match the installed development libraries.
+
+```sh
+cmake -S . -B build/check -DQT_PACKAGE_NAME=Qt6 -DTEST_PRACTICE=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+cmake --build build/check --parallel
+ctest --test-dir build/check --output-on-failure
+```
+
+The reader tests run without a MIDI device or GUI. The optional practice test
+drives the conductor with a simulated clock and captures device output.
+To compare both views on a machine with a Qt platform plugin and a compatibility
+OpenGL context, run `build/check/build/practice_tests tests --render`.

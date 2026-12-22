@@ -43,6 +43,16 @@ void GuiSongDetailsDialog::init(CSong* song, CSettings* settings)
 {
     m_song = song;
     m_settings = settings;
+    if (auto score = song->written()) {
+        label_3->setText(tr("Practice hands"));
+        label->setText(tr("Staff 1"));
+        label_2->hide();
+        leftHandChannelCombo->hide();
+        rightHandChannelCombo->addItems({tr("Right hand"), tr("Left hand")});
+        rightHandChannelCombo->setCurrentIndex(score->firstLeft ? 1 : 0);
+        updateSongInfoText();
+        return;
+    }
     m_trackList = m_song->getTrackList();
     leftHandChannelCombo->addItem(tr("No channel assigned"));
     leftHandChannelCombo->addItems(m_trackList->getAllChannelProgramNames(true));
@@ -59,6 +69,13 @@ void GuiSongDetailsDialog::updateSongInfoText()
 {
     QString str;
     songInfoText->clear();
+    if (auto score = m_song->written()) {
+        if (score->score.staves == 2)
+            songInfoText->append(rightHandChannelCombo->currentIndex() ?
+                tr("Staff 2 uses the right hand.") : tr("Staff 2 uses the left hand."));
+        songInfoText->append(tr("Hand assignments do not change the written staff."));
+        return;
+    }
     bool activateOkButton = false;
 
     if (leftHandChannelCombo->currentIndex() != 0 && leftHandChannelCombo->currentIndex() == rightHandChannelCombo->currentIndex())
@@ -91,6 +108,20 @@ void GuiSongDetailsDialog::on_rightHandChannelCombo_activated (int index)
 
 void GuiSongDetailsDialog::accept()
 {
+    if (auto score = m_song->written()) {
+        if (score->firstLeft == (rightHandChannelCombo->currentIndex() == 1)) {
+            QDialog::accept();
+            return;
+        }
+        score->firstLeft = rightHandChannelCombo->currentIndex() == 1;
+        m_settings->pianistActive();
+        m_song->playMusic(false);
+        m_song->rewind();
+        m_song->setEventBits(EVENT_BITS_loadSong);
+        m_settings->writeSettings();
+        QDialog::accept();
+        return;
+    }
     m_trackList->setActiveHandsIndex(leftHandChannelCombo->currentIndex() -1, rightHandChannelCombo->currentIndex() -1);
     this->QDialog::accept();
 }

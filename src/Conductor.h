@@ -72,6 +72,7 @@ typedef enum {
 /*!
  * @brief   xxxxx.
  */
+#include "WrittenScore.h"
 class CConductor : public CMidiDevice
 {
 public:
@@ -185,9 +186,10 @@ public:
     void setEventBits(eventBits_t bits) { m_realTimeEventBits |= bits; } // don't change the other bits
     // set to true to force the score to be redrawn
     void forceScoreRedraw(){ setEventBits( EVENT_BITS_forceFullRedraw); }
-    int getBarNumber(){ return m_bar.getBarNumber();}
+    MusicXml::Session written() const { return m_written; }
+    int getBarNumber(){ return m_written ? int(getCurrentBarPos()) : m_bar.getBarNumber();}
 
-    double getCurrentBarPos(){ return m_bar.getCurrentBarPos();}
+    double getCurrentBarPos(){ return m_written ? m_written->barAt(deltaAdjustL(m_playingDeltaTime)) : m_bar.getCurrentBarPos();}
 
     void setPlayFromBar(double bar){ m_bar.setPlayFromBar(bar);}
     void setPlayUptoBar(double bar){ m_bar.setPlayUptoBar(bar);}
@@ -214,6 +216,8 @@ protected:
 
     eventBits_t m_realTimeEventBits; //used to signal real time events to the caller of task()
 
+    MusicXml::Session m_written;
+    void resetWrittenTargets();
     void outputSavedNotes();
 
     void resetWantedChord();
@@ -222,11 +226,19 @@ protected:
     bool validatePianistNote( const CMidiEvent& inputNote);
     bool validatePianistChord();
 
-    bool seekingBarNumber() { return m_bar.seekingBarNumber();}
+    bool seekingBarNumber() { return !m_written && m_bar.seekingBarNumber();}
 
     int track2Channel(int track) {return m_track2ChannelLookUp[track];}
 
 private:
+    double m_tickFraction = 0;
+    int m_targetIndex = 0;
+    QMap<int, int> m_sounding;
+    int m_velocity = 80;
+    int m_pedal = 0;
+    void nextWrittenChord();
+    void advanceWritten(qint64 ticks);
+    void applyWritten(const MusicXml::Moment &moment, bool audible);
     void allSoundOff();
     void resetAllChannels();
     void outputBoostVolume();

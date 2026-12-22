@@ -108,6 +108,11 @@ void GuiSidePanel::init(CSong* songObj, CTrackList* trackList, GuiTopBar* topBar
 }
 
 void GuiSidePanel::refresh() {
+    trackListWidget->setVisible(!m_song->written());
+    if (m_song->written()) {
+        autoSetMuteYourPart();
+        return;
+    }
     if (m_trackList)
     {
         m_trackList->refresh();

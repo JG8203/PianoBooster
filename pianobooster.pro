@@ -8,7 +8,8 @@ CONFIG += link_pkgconfig
 TRANSLATIONS = $$files(translations/*.ts)
 
 
-HEADERS   = src/QtWindow.h \
+HEADERS   = src/WrittenScore.h \
+            src/QtWindow.h \
             src/GlView.h \
             src/GuiTopBar.h \
             src/GuiSidePanel.h \
@@ -31,7 +32,8 @@ FORMS    =  src/GuiTopBar.ui \
 
 RESOURCES  = src/application.qrc
 
-SOURCES   = src/QtMain.cpp  \
+SOURCES   = src/WrittenScore.cpp \
+            src/QtMain.cpp  \
             src/QtWindow.cpp \
             src/GuiTopBar.cpp \
             src/GuiSidePanel.cpp \

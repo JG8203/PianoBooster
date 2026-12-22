@@ -161,6 +161,8 @@ public:
     }
 
 private:
+    MusicXml::Session m_pendingScore;
+    QString m_pendingPath;
 
     Q_OBJECT
     QDomElement openDomElement(QDomElement parent, const QString & elementName, const QString & attributeName = QString());

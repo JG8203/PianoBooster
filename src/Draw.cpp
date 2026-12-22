@@ -166,7 +166,7 @@ void CDraw::drawNoteName(int midiNote, float x, float y, int type)
                   scaleGlVertex( -2.52933f, x,   6.25291f, y);  //  1
                   scaleGlVertex( -2.50344f, x,   -6.25291f, y);  //  2
                   scaleGlVertex( 0.76991f, x,   -3.63422f, y);  //  3
-                  scaleGlVertex( 2.07925ff, x,   -1.67021f, y);  //  4
+                  scaleGlVertex( 2.07925f, x,   -1.67021f, y);  //  4
                   scaleGlVertex( 2.52933f, x,   0.25288f, y);  //  5
                   scaleGlVertex( 1.42458f, x,   1.07122f, y);  //  6
                   scaleGlVertex( -0.53943f, x,   0.90755f, y);  //  7
@@ -225,7 +225,7 @@ void CDraw::drawNoteName(int midiNote, float x, float y, int type)
           glBegin(GL_LINE_STRIP);
               //  letterF2
               scaleGlVertex( -2.55172f, x,   -4.434285f, y);  //  1
-              scaleGlVertex( -2.51956f, x,   4.433665ff, y);  //  2
+              scaleGlVertex( -2.51956f, x,   4.433665f, y);  //  2
               scaleGlVertex( 2.39942f, x,   4.434285f, y);  //  3
           glEnd();
           glBegin(GL_LINES);
@@ -393,7 +393,9 @@ bool CDraw::drawNote(CSymbol* symbol, float x, float y, CSlot* slot, CColor colo
     bool showNoteStem = false;
     int stemFlagCount = 0;
 
-    if (symbol->getType() <= PB_SYMBOL_semiquaver)
+    if (symbol->getType() == PB_SYMBOL_demisemiquaver)
+        stemFlagCount = 3;
+    else if (symbol->getType() <= PB_SYMBOL_semiquaver)
         stemFlagCount = 2;
     else if (symbol->getType() <= PB_SYMBOL_quaver)
         stemFlagCount = 1;
@@ -825,11 +827,60 @@ void CDraw::drawSlot(CSlot* slot)
     //int av8Left = slot->getAv8Left();
     for (int i=0; i < slot->length(); i++)
     {
-        stavePos.notePos(slot->getSymbol(i).getHand(), slot->getSymbol(i).getNote());
+        auto symbol = slot->getSymbol(i);
+        if (symbol.sourceId >= 0) {
+            stavePos = symbol.getStavePos();
+            const float y = stavePos.getPosYRelative();
+            const bool detailed = m_settings->value("View/WrittenNotation", false).toBool();
+            if (symbol.getType() == PB_SYMBOL_rest) {
+                if (!detailed) continue;
+                drColor(Cfg::noteColor());
+                glLineWidth(2);
+                if (symbol.writtenType >= PB_SYMBOL_minim) {
+                    float top = symbol.writtenType == PB_SYMBOL_minim ? y + 6 : y;
+                    glRectf(-7, top, 7, top - 6);
+                } else if (symbol.writtenType <= PB_SYMBOL_quaver) {
+                    oneLine(5, y+9, -3, y-10);
+                    oneLine(5, y+9, -4, y+6);
+                    if (symbol.writtenType <= PB_SYMBOL_semiquaver)
+                        oneLine(2, y+2, -7, y-1);
+                } else {
+                    glBegin(GL_LINE_STRIP);
+                    glVertex2f(-4,y+15); glVertex2f(4,y+6); glVertex2f(-3,y);
+                    glVertex2f(4,y-7); glVertex2f(-4,y-6); glVertex2f(0,y-14);
+                    glEnd();
+                }
+            } else {
+                if (detailed) symbol.setNoteLength(symbol.writtenType);
+                drawSymbol(symbol, 0, y, slot);
+            }
+            if (detailed) {
+                drColor(Cfg::noteColor());
+                for (int d=0; d<symbol.dots; ++d)
+                    glRectf(11+6*d,y+2,15+6*d,y+6);
+                if (symbol.tieWidth > 0) {
+                    glLineWidth(2);
+                    glBegin(GL_LINE_STRIP);
+                    for (int j=0; j<=16; ++j) {
+                        float t = j/16.f;
+                        glVertex2f(symbol.tieWidth * HORIZONTAL_SPACING_FACTOR * t, y-9-24*t*(1-t));
+                    }
+                    glEnd();
+                }
+#ifndef NO_USE_FTGL
+                if (symbol.tuplet > 0)
+                    renderText(0, y+43, QByteArray::number(symbol.tuplet).constData());
+#endif
+            }
+            continue;
+        }
+        stavePos.notePos(symbol.getHand(), symbol.getNote());
         //ppLogTrace ("compileSlot len %d id %2d next %2d time %2d type %2d note %2d", slot->length(), slot->m_displayListId,
         //slot->m_nextDisplayListId, slot->getDeltaTime(), slot->getSymbol(i).getType(), slot->getSymbol(i).getNote());
 
-        drawSymbol(slot->getSymbol(i), 0.0, stavePos.getPosYRelative()); // we add this  back when drawing this symbol
+        float x = slot->sourceMoment >= 0 ? -BEAT_MARKER_OFFSET * HORIZONTAL_SPACING_FACTOR : 0;
+        if (slot->sourceMoment >= 0 && symbol.getType() == PB_SYMBOL_barLine) x -= 12;
+        drawSymbol(symbol, x, stavePos.getPosYRelative()); // we add this  back when drawing this symbol
     }
 }
 

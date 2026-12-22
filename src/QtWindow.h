@@ -70,6 +70,7 @@ public:
             }
         }
         if ((eventBits & EVENT_BITS_loadSong) != 0){
+            if (m_writtenAction) m_writtenAction->setEnabled(bool(m_song->written()));
             m_topBar->setPlayButtonState(false, true);
         }
     }
@@ -213,6 +214,8 @@ private:
     QAction *m_setupMidiAct;
     QAction *m_setupKeyboardAct;
     QAction *m_sidePanelStateAct;
+    QString m_startupScore;
+    QAction *m_writtenAction = nullptr;
     QAction *m_viewPianoKeyboard;
     QAction *m_fullScreenStateAct;
     QAction *m_setupPreferencesAct;

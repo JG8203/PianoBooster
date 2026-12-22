@@ -54,6 +54,9 @@ public:
     }
 
     // Tempo, microseconds-per-MIDI-quarter-note
+    void setWrittenTempo(double bpm, int resolution) {
+        m_midiTempo = float(6000000000.0 / (bpm * resolution));
+    }
     void setMidiTempo(int tempo)
     {
         m_midiTempo = (static_cast<float>(tempo) * DEFAULT_PPQN) / static_cast<float>(CMidiFile::getPulsesPerQuarterNote());

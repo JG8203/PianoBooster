@@ -56,6 +56,7 @@ public:
     qint64 getBeatLength() {return m_beatLength;}
     qint64 getBarLength() {return m_barLength;} // in ppqn
 
+    double startBar() const { return m_playFromBar; }
     void setPlayFromBar(double bar);
     void setPlayFromBar(int bar, int beat = 0, int ticks = 0);
     void reset() {

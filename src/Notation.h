@@ -37,11 +37,13 @@
 #include "Chord.h"
 #include "Bar.h"
 
-#define MAX_SYMBOLS    20  // The maximum number of symbols that can be stored in one slot
+#define MAX_SYMBOLS    21  // The maximum number of symbols that can be stored in one slot
 
+#include "WrittenScore.h"
 class CSlot
 {
 public:
+    int sourceMoment = -1;
     CSlot()
     {
         clear();
@@ -188,6 +190,10 @@ public:
 
     void setChannel(int channel) {m_displayChannel = channel;}
 
+    MusicXml::Session written;
+    int writtenIndex = 0;
+    qint64 writtenLast = 0;
+    CSlot writtenSlot();
     CSlot nextSlot();
     void midiEventInsert(CMidiEvent event);
 

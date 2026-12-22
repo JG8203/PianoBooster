@@ -42,8 +42,18 @@ void CSong::init2(CScore * scoreWin, CSettings* settings)
     setSkill(3);
 }
 
-void CSong::loadSong(const QString & filename)
+void CSong::loadSong(const QString & filename, MusicXml::Session score)
 {
+    if (!score && MusicXml::supported(filename)) {
+        QString error;
+        score = MusicXml::load(filename, error);
+        if (!score) {
+            ppLogError("MusicXML: %s", qPrintable(error));
+            return;
+        }
+    }
+    m_written = score;
+    m_scoreWin->setWritten(score);
     CNote::reset();
 
     m_songTitle = filename;
@@ -51,6 +61,23 @@ void CSong::loadSong(const QString & filename)
     if (index >= 0)
         m_songTitle = m_songTitle.right( m_songTitle.length() - index - 1);
 
+    if (score) {
+        playMusic(false);
+        CConductor::reset();
+        transpose(0);
+        setPianistChannels(14, 15);
+        setActiveChannel(0);
+        if (!score->score.title.isEmpty()) m_songTitle = score->score.title;
+        const auto &first = score->score.measures.first();
+        CStavePos::setKeySignature(first.key, 0);
+        setTimeSig(0,0);
+        setTimeSig(first.beats, first.unit);
+        setPlayFromBar(0.0);
+        setLoopingBars(0.0);
+        rewind();
+        setEventBits(EVENT_BITS_loadSong);
+        return;
+    }
     QString fn = filename;
 #ifdef _WIN32
      fn = fn.replace('/','\\');
@@ -97,7 +124,7 @@ void CSong::midiFileInfo()
 
 void CSong::rewind()
 {
-    m_midiFile->rewind();
+    if (!m_written) m_midiFile->rewind();
     this->CConductor::rewind();
     m_scoreWin->reset();
     reset();
@@ -126,13 +153,17 @@ void CSong::setActiveChannel(int chan)
 
 void  CSong::setPlayMode(playMode_t mode)
 {
-    regenerateChordQueue();
     this->CConductor::setPlayMode(mode);
+    regenerateChordQueue();
     forceScoreRedraw();
 }
 
 void CSong::regenerateChordQueue()
 {
+    if (m_written) {
+        resetWrittenTargets();
+        return;
+    }
     int i;
     int length;
     CMidiEvent event;
@@ -162,6 +193,11 @@ void CSong::refreshScroll()
 eventBits_t CSong::task(qint64 ticks)
 {
     realTimeEngine(ticks);
+    if (m_written) {
+        auto bits = m_realTimeEventBits;
+        m_realTimeEventBits = 0;
+        return bits;
+    }
 
     while (true)
     {

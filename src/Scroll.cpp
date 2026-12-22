@@ -80,7 +80,7 @@ bool CScroll::insertSlots()
         float headDelta = deltaAdjustF(m_deltaHead) * m_noteSpacingFactor;
         float slotDetlta = Cfg::staveEndX() - Cfg::playZoneX() - static_cast<float>(m_headSlot.getDeltaTime()) * m_noteSpacingFactor - NOTE_BEHIND_GAP;
 
-        if (headDelta > slotDetlta)
+        if (headDelta > slotDetlta || !m_scrollQueue->space())
             break;
 
         if (m_show)
@@ -227,6 +227,28 @@ int CScroll::findWantedChord(int note, CColor color, qint64 wantedDelta)
 void CScroll::setPlayedNoteColor(int note, CColor color, qint64 wantedDelta, qint64 pianistTimming)
 {
     int index;
+    if (auto score = m_notation->written) {
+        int target = score->targetMoment;
+        if (target < 0) return;
+        const auto &attacks = score->moments.at(target).attacks;
+        for (int i=0; i<m_scrollQueue->length(); ++i) {
+            auto slot = m_scrollQueue->indexPtr(i);
+            if (slot->sourceMoment != target) continue;
+            for (int j=0; j<slot->length(); ++j) {
+                auto symbol = slot->getSymbolPtr(j);
+                if (!attacks.contains(symbol->sourceId) || symbol->getNote() + m_transpose != note)
+                    continue;
+                if (m_displayHand != PB_PART_both && symbol->getHand() != m_displayHand)
+                    continue;
+                symbol->setColor(color);
+                if (pianistTimming != NOT_USED)
+                    symbol->setPianistTiming(deltaAdjustL(pianistTimming) * DEFAULT_PPQN / score->score.resolution);
+            }
+            compileSlot(*slot);
+            break;
+        }
+        return;
+    }
     if (m_wantedIndex >= m_scrollQueue->length())
         return;
     index = findWantedChord(note, color, wantedDelta);
@@ -261,6 +283,7 @@ bool CScroll::getKeyboardInfo(int *notes)
         CSlot* slot = &info;
         for(int j=0; j<slot->length(); ++j) {
             if(slot->getSymbol(j).getType() < PB_SYMBOL_noteHead) continue;
+            if (m_notation->written && !slot->getSymbol(j).attack) continue;
             if(slot->getSymbol(j).getColor() == Cfg::playedStoppedColor()) {
                 stoppedScrollIdx = i;
                 break;
@@ -276,6 +299,7 @@ bool CScroll::getKeyboardInfo(int *notes)
             CSlot* slot = &info;
             for(int j=0; j<slot->length(); ++j) {
                 if(slot->getSymbol(j).getType() < PB_SYMBOL_noteHead) continue;
+                if (m_notation->written && !slot->getSymbol(j).attack) continue;
                 slot->getSymbolPtr(j)->setColor(Cfg::playedGoodColor());
             }
         }
@@ -290,6 +314,8 @@ bool CScroll::getKeyboardInfo(int *notes)
         bool stopped = false;
         for(int j=0; j<slot->length(); ++j) {
             if(slot->getSymbol(j).getType() < PB_SYMBOL_noteHead) continue;
+            if (m_notation->written && (!slot->getSymbol(j).attack ||
+                (m_displayHand != PB_PART_both && slot->getSymbol(j).getHand() != m_displayHand))) continue;
 
             if(slot->getSymbol(j).getColor() == Cfg::noteColor() ||
                slot->getSymbol(j).getColor() == Cfg::playedStoppedColor())
@@ -316,6 +342,7 @@ void CScroll::showScroll(bool show)
     GLuint nextListId = 0;
 
     m_show = show;
+    if (show && m_scrollQueue->length() == 0) return;
     if (show == true)
     {
 
@@ -385,5 +412,7 @@ void CScroll::reset()
 
     m_scrollQueue->clear();
     m_ppqnFactor = static_cast<float>(DEFAULT_PPQN) / static_cast<float>(CMidiFile::getPulsesPerQuarterNote());
+    if (m_notation->written)
+        m_ppqnFactor = float(DEFAULT_PPQN) / m_notation->written->score.resolution;
     m_noteSpacingFactor = m_ppqnFactor * HORIZONTAL_SPACING_FACTOR;
 }

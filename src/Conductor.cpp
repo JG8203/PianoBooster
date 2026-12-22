@@ -34,6 +34,8 @@
 #endif
 
 #include "Conductor.h"
+#include <QSet>
+#include <algorithm>
 #include "Score.h"
 #include "Piano.h"
 #include "Cfg.h"
@@ -135,6 +137,7 @@ void CConductor::allSoundOff()
             channelSoundOff(channel);
     }
     m_savedNoteQueue->clear();
+    m_sounding.clear();
     m_savedNoteOffQueue->clear();
 }
 
@@ -238,6 +241,7 @@ void CConductor::transpose(int transpose)
         if (m_transpose < -12)
             m_transpose = -12;
         m_scoreWin->transpose(m_transpose);
+        if (m_written) resetWrittenTargets();
     }
 }
 
@@ -335,6 +339,13 @@ void CConductor::playMusic(bool start)
     if (start)
     {
         resetAllChannels();
+        if (m_written) {
+            CMidiEvent output;
+            output.programChangeEvent(0, 0, 0);
+            playMidiEvent(output);
+            output.controlChangeEvent(0, 0, MIDI_SUSTAIN, m_pedal * 127);
+            playMidiEvent(output);
+        }
 
         testWrongNoteSound(false);
         outputBoostVolume();
@@ -497,6 +508,10 @@ void CConductor::fetchNextChord()
     outputSavedNotes();
     turnOnKeyboardLights(false);
 
+    if (m_written) {
+        nextWrittenChord();
+        return;
+    }
     do // Remove notes or chords that are out of our range
     {
         if (m_wantedChordQueue->length() == 0)
@@ -902,6 +917,14 @@ void CConductor::missedNotesColor(CColor color)
 void CConductor::realTimeEngine(qint64 mSecTicks)
 {
     auto ticks = m_tempo.mSecToTicks(mSecTicks);
+    if (m_written) {
+        double position = (m_playingDeltaTime + m_tickFraction) / SPEED_ADJUST_FACTOR;
+        double next = m_written->playback.advance(position, mSecTicks * double(getSpeed()));
+        double elapsed = next * SPEED_ADJUST_FACTOR - m_playingDeltaTime;
+        ticks = qRound64(elapsed);
+        if (m_playing && getfollowState() != PB_FOLLOW_waiting)
+            m_tickFraction = elapsed - ticks;
+    }
     if (!m_followPlayingTimeOut)
         m_pianistTiming += ticks;
 
@@ -920,7 +943,7 @@ void CConductor::realTimeEngine(qint64 mSecTicks)
             }
         }
 
-        m_tempo.insertPlayingTicks(ticks);
+        if (!m_written) m_tempo.insertPlayingTicks(ticks);
 
         if (m_pianistTiming > m_cfg_playZoneLate)
         {
@@ -933,7 +956,7 @@ void CConductor::realTimeEngine(qint64 mSecTicks)
                 setEventBits( EVENT_BITS_forceRatingRedraw);
 
                 missedNotesColor(Cfg::playedStoppedColor());
-                findImminentNotesOff();
+                if (!m_written) findImminentNotesOff();
                 // Don't keep any saved notes off if there are no notes down
                 if (m_piano->pianistAllNotesDown() == 0)
                     outputSavedNotesOff();
@@ -950,8 +973,12 @@ void CConductor::realTimeEngine(qint64 mSecTicks)
     if (seekingBarNumber())
         ticks = 0;
 
-    m_tempo.adjustTempo(&ticks);
+    if (!m_written) m_tempo.adjustTempo(&ticks);
 
+    if (m_written) {
+        advanceWritten(ticks);
+        return;
+    }
     ticks = m_bar.addDeltaTime(ticks);
 
     if (seekingBarNumber())
@@ -1056,6 +1083,7 @@ void CConductor::rewind()
 
     m_songEventQueue->clear();
     m_savedNoteQueue->clear();
+    m_sounding.clear();
     m_savedNoteOffQueue->clear();
     m_wantedChordQueue->clear();
     m_nextMidiEvent.clear();
@@ -1067,6 +1095,34 @@ void CConductor::rewind()
     resetWantedChord();
     setFollowSkillAdvanced(false);
 
+    if (m_written) {
+        const auto &initial = m_written->score.measures.first();
+        m_scoreWin->setWrittenClef(false, false);
+        m_scoreWin->setWrittenClef(true, true);
+        setTimeSig(initial.beats, initial.unit);
+        CStavePos::setKeySignature(initial.key, 0);
+        m_tickFraction = 0;
+        m_written->origin = m_written->atBar(m_bar.startBar());
+        m_playingDeltaTime = m_written->origin * SPEED_ADJUST_FACTOR;
+        m_written->cursor = m_written->indexAt(m_written->origin);
+        m_velocity = 80;
+        m_pedal = 0;
+        m_tempo.setWrittenTempo(120, m_written->score.resolution);
+        for (int i = 0; i < m_written->cursor; ++i)
+            applyWritten(m_written->moments.at(i), false);
+        if (m_written->cursor < m_written->moments.size() &&
+            m_written->moments.at(m_written->cursor).time == m_written->origin)
+            applyWritten(m_written->moments.at(m_written->cursor), false);
+        const double scale = double(m_written->score.resolution) / DEFAULT_PPQN;
+        m_cfg_earlyNotesPoint = int(15 * scale);
+        m_cfg_stopPointBeginner = 0;
+        m_cfg_stopPointAdvanced = m_cfg_imminentNotesOffPoint = -int(15 * scale);
+        m_cfg_playZoneEarly = qRound64(Cfg::playZoneEarly() * scale * SPEED_ADJUST_FACTOR);
+        m_cfg_playZoneLate = qRound64(Cfg::playZoneLate() * scale * SPEED_ADJUST_FACTOR);
+        setFollowSkillAdvanced(false);
+        resetWrittenTargets();
+        return;
+    }
     m_cfg_earlyNotesPoint = CMidiFile::ppqnAdjust(15); // was 10 playZoneEarly
     m_cfg_stopPointBeginner = CMidiFile::ppqnAdjust(-0); //was -3; // stop just after the beat
     m_cfg_stopPointAdvanced = CMidiFile::ppqnAdjust(-15); //was -3; // stop just after the beat
@@ -1097,4 +1153,120 @@ void CConductor::init2(CScore * scoreWin, CSettings* settings)
     }
 
     rewind();
+}
+
+void CConductor::resetWrittenTargets()
+{
+    resetWantedChord();
+    m_goodPlayedNotes.clear();
+    m_written->targetMoment = -1;
+    m_targetIndex = m_written->indexAt(deltaAdjustL(m_playingDeltaTime));
+    if (m_playMode != PB_PLAY_MODE_listen)
+        nextWrittenChord();
+}
+
+void CConductor::nextWrittenChord()
+{
+    m_wantedChord.clear();
+    auto hand = CNote::getActiveHand();
+    while (m_targetIndex < m_written->moments.size()) {
+        const auto &moment = m_written->moments.at(m_targetIndex++);
+        auto targets = m_written->targets(moment, hand != PB_PART_right, hand != PB_PART_left);
+        for (const auto &target : targets) {
+            const auto &note = *m_written->notes.at(target.ids.first());
+            if (CChord::isNotePlayable(note.pitch, m_transpose))
+                m_wantedChord.addNote(m_written->left(note) ? PB_PART_left : PB_PART_right, note.pitch);
+        }
+        if (!m_wantedChord.length()) continue;
+        m_savedWantedChord = m_wantedChord;
+        m_written->targetMoment = m_targetIndex - 1;
+        m_chordDeltaTime = m_playingDeltaTime - moment.time * SPEED_ADJUST_FACTOR;
+        m_pianistTiming = m_chordDeltaTime;
+        findSplitPoint();
+        return;
+    }
+}
+
+void CConductor::applyWritten(const MusicXml::Moment &moment, bool audible)
+{
+    for (int id : moment.notes) {
+        const auto &n = *m_written->notes.at(id);
+        m_scoreWin->setWrittenClef(m_written->lowerStaff(n), n.clef == "F");
+    }
+    if (moment.visit >= 0) {
+        const auto &v = m_written->visits.at(moment.visit);
+        const auto &bar = m_written->score.measures.at(v.measure);
+        setTimeSig(bar.beats, bar.unit);
+        int key = bar.key;
+        if (m_transpose) {
+            key = (key + m_transpose * 7 + 125) % 12 - 5;
+        }
+        if (CStavePos::getKeySignature() != key)
+            CStavePos::setKeySignature(key, 0);
+        setEventBits(EVENT_BITS_newBarNumber);
+    }
+    auto direction = moment.direction;
+    if (direction.bpm) m_tempo.setWrittenTempo(direction.bpm, m_written->score.resolution);
+    if (direction.velocity) m_velocity = direction.velocity;
+    if (direction.pedal >= 0) m_pedal = direction.pedal;
+    if (!audible) return;
+
+    // Only the sound device takes MIDI messages.
+    CMidiEvent output;
+    if (direction.pedal >= 0) {
+        output.controlChangeEvent(0, 0, MIDI_SUSTAIN, m_pedal * 127);
+        playMidiEvent(output);
+    }
+    for (int id : moment.releases) {
+        if (!m_sounding.contains(id)) continue;
+        int key = m_sounding.take(id);
+        if (std::find(m_sounding.cbegin(), m_sounding.cend(), key) != m_sounding.cend()) continue;
+        output.noteOffEvent(0, 0, key, 0);
+        playMidiEvent(output);
+    }
+    QSet<int> attacked;
+    for (int id : moment.attacks) {
+        const auto &note = *m_written->notes.at(id);
+        auto hand = m_written->left(note) ? PB_PART_left : PB_PART_right;
+        if (shouldMutePianistPart() && (CNote::getActiveHand() == PB_PART_both ||
+            CNote::getActiveHand() == hand) && CChord::isNotePlayable(note.pitch, m_transpose))
+            continue;
+        int key = note.pitch + m_transpose;
+        if (key < 0 || key > 127) continue;
+        m_sounding.insert(id, key);
+        if (attacked.contains(key)) continue;
+        attacked.insert(key);
+        int velocity = m_velocity;
+        if (m_playMode == PB_PLAY_MODE_listen && CNote::getActiveHand() != PB_PART_both &&
+            CNote::getActiveHand() != hand && m_boostVolume > 0)
+            velocity = qMax(1, velocity * (100 - m_boostVolume) / 100);
+        output.noteOnEvent(0, 0, key, velocity);
+        playMidiEvent(output);
+    }
+}
+
+void CConductor::advanceWritten(qint64 ticks)
+{
+    addDeltaTime(ticks);
+    followPlaying();
+    if (getLoopingBars() > 0 && getCurrentBarPos() >= getPlayUptoBar()) {
+        setEventBits(EVENT_BITS_UptoBarReached);
+        allSoundOff();
+        m_playing = false;
+        return;
+    }
+    const auto &moments = m_written->moments;
+    while (m_written->cursor < moments.size()) {
+        const auto &moment = moments.at(m_written->cursor);
+        if (moment.time * SPEED_ADJUST_FACTOR > m_playingDeltaTime) break;
+        if (getfollowState() == PB_FOLLOW_waiting && !m_followSkillAdvanced &&
+            !moment.attacks.isEmpty()) break;
+        applyWritten(moment, true);
+        ++m_written->cursor;
+    }
+    if (m_written->cursor == moments.size()) {
+        allSoundOff();
+        m_playing = false;
+        setEventBits(getLoopingBars() > 0 ? EVENT_BITS_UptoBarReached : EVENT_BITS_playingStopped);
+    }
 }

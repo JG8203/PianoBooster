@@ -43,6 +43,7 @@
 
 #include <QTextStream>
 #include <QFile>
+#include <QMessageBox>
 #include "Settings.h"
 #include "GuiTopBar.h"
 #include "GuiSidePanel.h"
@@ -178,6 +179,13 @@ void CSettings::loadSongSettings()
     m_guiSidePanel->setCurrentHand(m_domSong.attribute("hand", "both" ));
     m_guiTopBar->setSpeed(m_domSong.attribute("speed", "100" ).toInt());
 
+    if (auto score = m_song->written()) {
+        if (m_domSong.hasAttribute("firstStaffLeft"))
+            score->firstLeft = m_domSong.attribute("firstStaffLeft").toInt() != 0;
+        m_song->rewind();
+        loadHandSettings();
+        return;
+    }
     // -1 means none and -2 means not set
     int left = m_domSong.attribute("leftHandMidiChannel", "-2").toInt();
     int right = m_domSong.attribute("rightHandMidiChannel", "-2").toInt();
@@ -188,6 +196,8 @@ void CSettings::loadSongSettings()
 
 void CSettings::saveSongSettings()
 {
+    if (auto score = m_song->written())
+        m_domSong.setAttribute("firstStaffLeft", int(score->firstLeft));
     m_domSong.setAttribute("hand", partToHandString(m_song->getActiveHand()));
     m_domSong.setAttribute("speed", m_guiTopBar->getSpeed());
 
@@ -316,6 +326,17 @@ void CSettings::openSongFile(const QString & filename)
         ppLogError( "File does not exists %s", qPrintable(filename));
         return;
     }
+    if (MusicXml::supported(filename)) {
+        QString error;
+        m_pendingScore = MusicXml::load(filename, error);
+        if (!m_pendingScore) {
+            QMessageBox::warning(m_mainWindow, tr("MusicXML import"), error);
+            return;
+        }
+        m_pendingPath = QFileInfo(filename).absoluteFilePath();
+    }
+    if (!m_currentSongName.isEmpty() && !m_domSong.isNull())
+        saveXmlFile();
     QDir dirBooks;
     QString  currentSongName;
     if (filename.isEmpty())
@@ -354,7 +375,8 @@ QStringList CSettings::getSongList()
     QStringList songNames;
     for (int i = 0; i < fileNames.size(); i++)
     {
-        if ( fileNames.at(i).endsWith(".mid", Qt::CaseInsensitive ) ||
+        if ( MusicXml::discover(dirSongs.absoluteFilePath(fileNames.at(i))) ||
+             fileNames.at(i).endsWith(".mid", Qt::CaseInsensitive ) ||
              fileNames.at(i).endsWith(".midi", Qt::CaseInsensitive ) ||
              fileNames.at(i).endsWith(".kar", Qt::CaseInsensitive ) )
         {
@@ -490,18 +512,34 @@ void CSettings::setCurrentSongName(const QString & name)
 {
     if (name.isEmpty())
         return;
+    MusicXml::Session score;
+    if (MusicXml::supported(name)) {
+        auto path = QDir(m_bookPath + getCurrentBookName()).absoluteFilePath(name);
+        QString error;
+        score = path == m_pendingPath && m_pendingScore ? m_pendingScore : MusicXml::load(path, error);
+        if (!score) {
+            m_guiSidePanel->setSongName(m_currentSongName);
+            QMessageBox::warning(m_mainWindow, tr("MusicXML import"), error);
+            return;
+        }
+    }
+    m_pendingScore.reset();
     saveSongSettings();
     m_currentSongName = name;
     debugSettings(("setCurrentSongName %s -- %s", qPrintable(name), qPrintable(getCurrentSongLongFileName())));
     setValue("CurrentSong", getCurrentSongLongFileName());
 
-    m_song->loadSong(getCurrentSongLongFileName());
+    m_song->loadSong(getCurrentSongLongFileName(), score);
+    if (score && !score->score.warnings.isEmpty())
+        QMessageBox::information(m_mainWindow, tr("MusicXML import"), score->score.warnings.join("\n"));
     loadSongSettings();
 
     m_guiSidePanel->refresh();
     m_guiTopBar->refresh(true);
-    m_mainWindow->setWindowTitle("Piano Booster - " + m_song->getSongTitle());
-    updateTutorPage();
+    if (m_mainWindow) {
+        m_mainWindow->setWindowTitle("Piano Booster - " + m_song->getSongTitle());
+        updateTutorPage();
+    }
 }
 
 void CSettings::setCurrentBookName(const QString & name, bool clearSongName)
@@ -531,7 +569,7 @@ void CSettings::updateWarningMessages()
     if (!m_song->validMidiOutput())
         m_warningMessage = tr("ERROR NO SOUND: To fix this use menu Setup/MIDI Setup ...");
     else if (m_currentSongName.isEmpty())
-        m_warningMessage = tr("ERROR NO MIDI FILE: To fix this use menu File/Open ...");
+        m_warningMessage = tr("ERROR NO SONG: To fix this use menu File/Open ...");
     else
         m_warningMessage.clear();
 }

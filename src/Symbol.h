@@ -48,6 +48,7 @@ typedef enum
     PB_SYMBOL_playingZone,
     PB_SYMBOL_theEndMarker,
 
+    PB_SYMBOL_rest,
     PB_SYMBOL_noteHead,             // ONLY ADD NOTES BELOW THIS MAKER
     PB_SYMBOL_demisemiquaver,       // Demisemiquaver / Thirty-second note
     PB_SYMBOL_semiquaver,           // Semiquaver / Sixteenth note
@@ -131,12 +132,28 @@ public:
     void setPianistTiming(qint64 timing){ m_pianistTiming = timing;}
     qint64 getPianistTiming(){ return m_pianistTiming; }
 
+    int sourceId = -1;
+    bool attack = false;
+    bool bass = false;
+    int dots = 0;
+    int tuplet = 0;
+    float tieWidth = 0;
+    musicalSymbol_t writtenType = PB_SYMBOL_noteHead;
+    void setWrittenPosition(CStavePos pos) { m_stavePos = pos; }
     void transpose(int amount)
     {
+        if (amount == 0 && sourceId >= 0) return;
         if (m_symbolType >= PB_SYMBOL_noteHead)
         {
-            m_midiNote += amount;
-            m_stavePos.notePos(m_hand, m_midiNote); // The save position has now moved
+            m_midiNote = qBound(0, m_midiNote + amount, 127);
+            if (sourceId >= 0) {
+                CStavePos pos;
+                pos.notePos(bass ? PB_PART_left : PB_PART_right, m_midiNote);
+                pos.setHand(m_stavePos.getHand());
+                m_stavePos = pos;
+            } else {
+                m_stavePos.notePos(m_hand, m_midiNote);
+            }
         }
     }
 

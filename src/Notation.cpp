@@ -51,7 +51,7 @@ bool CSlot::addSymbol(CSymbol symbol)
         if (m_symbols[i].getNote() <= symbol.getNote())
         {
             // don't add duplicates
-            if (m_symbols[i].getNote() == symbol.getNote() &&
+            if (symbol.sourceId < 0 && m_symbols[i].getNote() == symbol.getNote() &&
                 m_symbols[i].getType() == symbol.getType() &&
                 m_symbols[i].getHand() == symbol.getHand())
                 return true;
@@ -320,6 +320,7 @@ CSlot CNotation::nextNoteSlot()
 
 CSlot CNotation::nextSlot()
 {
+    if (written) return writtenSlot();
     int mergeIdx;
     CSlot slot;
 
@@ -361,6 +362,8 @@ void CNotation::midiEventInsert(CMidiEvent event)
 
 void CNotation::reset()
 {
+    writtenLast = written ? written->origin : 0;
+    writtenIndex = written ? written->indexAt(writtenLast) : 0;
     const int cfg_earlBarLead = CMidiFile::ppqnAdjust(8);
 
     m_currentDeltaTime = 0;
@@ -378,4 +381,49 @@ void CNotation::reset()
     for (auto &noteState : m_noteState)
         noteState.clear();
     setupNotationParamaters();
+}
+
+CSlot CNotation::writtenSlot()
+{
+    static const QMap<QString, musicalSymbol_t> types = {
+        {"whole", PB_SYMBOL_semibreve}, {"half", PB_SYMBOL_minim},
+        {"quarter", PB_SYMBOL_crotchet}, {"eighth", PB_SYMBOL_quaver},
+        {"16th", PB_SYMBOL_semiquaver}, {"32nd", PB_SYMBOL_demisemiquaver}
+    };
+    CSlot slot;
+    while (writtenIndex < written->moments.size()) {
+        const auto &moment = written->moments.at(writtenIndex++);
+        slot.sourceMoment = writtenIndex - 1;
+        if (moment.visit >= 0 || moment.beat) {
+            auto marker = moment.visit >= 0 ? PB_SYMBOL_barLine : PB_SYMBOL_beatMarker;
+            slot.addSymbol(CSymbol(marker, PB_PART_both, 0));
+        }
+        for (int id : moment.notes) {
+            const auto &note = *written->notes.at(id);
+            auto hand = written->left(note) ? PB_PART_left : PB_PART_right;
+            bool bass = note.clef == "F";
+            auto staff = written->lowerStaff(note) ? PB_PART_left : PB_PART_right;
+            bool rest = note.pitch < 0;
+            CSymbol symbol(rest ? PB_SYMBOL_rest : PB_SYMBOL_noteHead, hand, qMax(0, note.pitch));
+            symbol.setColor(Cfg::noteColor());
+            symbol.sourceId = id;
+            symbol.bass = bass;
+            symbol.attack = moment.attacks.contains(id);
+            symbol.dots = note.dots;
+            symbol.tuplet = note.tuplet;
+            symbol.writtenType = types.value(note.type, PB_SYMBOL_noteHead);
+            if (note.tieOut)
+                symbol.tieWidth = float(note.length) * DEFAULT_PPQN / written->score.resolution;
+            int position = rest ? 0 : note.diatonic - (bass ? 22 : 34);
+            symbol.setWrittenPosition(CStavePos(staff, position, note.natural ? 2 : note.alter));
+            slot.addSymbol(symbol);
+        }
+        if (slot.length()) {
+            slot.setDeltaTime(moment.time - writtenLast);
+            writtenLast = moment.time;
+            slot.analyse();
+            break;
+        }
+    }
+    return slot;
 }

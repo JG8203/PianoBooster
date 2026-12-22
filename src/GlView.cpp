@@ -264,7 +264,15 @@ void CGLView::drawBarNumber()
     //CDraw::drColor (Cfg::noteColorDim());
     //glRectf(x+30+10, y-2, x + 80, y + 16);
     glColor3f(1.0f,1.0f,1.0f);
-    renderText(x, y, 0, tr("Bar:") + " " + QString::number(m_song->getBarNumber()), m_timeRatingFont);
+    int index = m_song->getBarNumber();
+    QString text = QString::number(index);
+    if (auto score = m_song->written()) {
+        if (index >= 0 && index < score->visits.size()) {
+            auto label = score->score.measures.at(score->visits.at(index).measure).label;
+            if (!label.isEmpty()) text = tr("%1 (position %2)").arg(label).arg(index);
+        }
+    }
+    renderText(x, y, 0, tr("Bar:") + " " + text, m_timeRatingFont);
 }
 
 void CGLView::resizeGL(int width, int height)

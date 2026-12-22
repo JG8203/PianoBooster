@@ -1,58 +1,26 @@
-# Native MusicXML support
+# Practicing MusicXML scores
 
-## Goal
+Choose **File → Open** and select a solo piano score in `.musicxml`, `.xml` or compressed `.mxl` format. You can also pass the file path on the command line. [This short exercise](../tests/piano.musicxml) puts a right-hand chord below the left-hand note so you can check the staff assignments.
 
-Open a piano score and practice either hand or both with the existing scrolling display, Follow You, playback, looping and scoring. The written score remains the source of truth. No external converter, generated MIDI file, synthetic MIDI tracks or CMidiEvent stream sits between MusicXML and practice or notation. MIDI remains available for physical keyboard input and sound output.
+## Practice controls
 
-Start with score-partwise MusicXML in .musicxml and .xml files. Add compressed .mxl with the same reader. Keep .mid, .midi and .kar behavior intact. Native MuseScore .mscz needs a separate reader and is outside this first release. Exact page engraving and editing are also outside scope.
+- **Song → Song Details** assigns the first staff to a hand. The other staff follows automatically. Two-staff scores start with staff 1 on the right. A single staff starts on the left for a bass clef and on the right otherwise. Reassigning a staff restarts practice and saves the mapping with the song in the book's `pb.cfg`. The folder must be writable to save it.
+- **View → Show Written Notation** adds written note lengths, rests, dots and ties. The default view uses simple note heads. You can switch while playing. Tuplet numbers use the FTGL text renderer.
+- Use **Listen**, **Follow You**, **Play Along** and **Rhythm Tapping** as for MIDI songs. Choose the hand to practice and use the mute control to hear the other hand as accompaniment.
+- The bar display shows the source measure label and its playback position. Start and loop controls use positions beginning at zero. Each pass through a repeat has its own position. For example, if measures 1 and 2 repeat, the second pass through measure 1 starts at position 2.
 
-## Architecture
+## Supported scores
 
-    MusicXML or MXL → MusicXmlReader → WrittenScore
-                                          ├─ notation and staff display
-                                          ├─ expected notes for practice
-                                          └─ playback scheduling → sound device
+Use a `score-partwise` document with one pitched piano part and one or two staves. The reader handles multiple voices, pickup measures, changes in divisions, meter, key and tempo, treble and bass clefs, simple repeats with numbered endings, explicit pedal directions and dynamics. It retains fingering and grace notes in the score. Grace notes do not sound or count toward practice targets. Tied continuations require no new key press. Simultaneous notes on the same key require one key press.
 
-Use a shared traversal of the written measures for display, practice and playback. Each visit references the original measure and notes, including on repeats. Do not serialize an intermediate file or flatten the score into note-on and note-off messages.
+The scrolling view uses PianoBooster's existing staff spacing. It does not reproduce page layout, beaming or all engraving details. Hand assignment applies to a whole staff, including cross-staff passages. Advanced ornaments, nested repeats, navigation jumps, multi-part scores, timewise documents and native MuseScore files are outside this release. Check the playback order of complex scores before practicing.
 
-- WrittenScore owns parts, measures, staves, voice identifiers, rests, directions and notes. Preserve stable source IDs, printed measure labels, pitch spelling, onset, duration, written type, dots, tuplet ratios, ties and staff separately. Retain written and sounding pitch where they differ.
-- Represent musical time as checked rational quarter-note values. Apply divisions in effect at each position. Derive elapsed time from the tempo map at scheduling boundaries. Keep display and practice positions in musical time.
-- Treat upper and lower piano staves as default right and left hand assignments. Preserve staff identity when users override hands. Do not infer hands from voice numbers. Flag ambiguous cases such as a single staff or cross-staff passages and allow manual assignment.
-- A practice target references all notes starting together. A tied continuation creates no new attack. Preserve simultaneous unisons on both staves even if a single key press satisfies both. Apply hand selection before deduplicating keys.
-- Seek and loop by measure visit. Restore tempo, meter, key and active directions at the destination. Release sounding notes and clear stale targets on seek, stop and song change.
+The reader limits XML documents to 32 MiB, accepts positive integer divisions with a shared resolution up to 1,000,000 units per quarter, and supports up to 20 simultaneous notes and rests. It reads the first root file in an MXL container without extracting files to disk.
 
-## Implementation order
+## Implementation
 
-### 1. Prove the data path with one two-staff score
+`MusicXml::load` reads the source through Qt XML and libzip. The written score owns each note. A session tracks visits to measures and references source note IDs at each musical position. The common denominator for exact musical positions is the least common multiple of 96 and all divisions in the document. The tempo map converts elapsed time to positions, including across tempo changes.
 
-Add a headless CTest target and a small hand-authored fixture with a left-hand note above middle C, a right-hand note below it, a chord and a rest. Capture equivalent existing MIDI behavior in separate regression tests.
+The conductor gets practice targets from the session and uses the existing chord matcher. The scrolling renderer reads written notes directly. Only the device boundary needs MIDI messages. No converter, temporary score file or intermediate MIDI stream is involved.
 
-Implement WrittenScore and a QXmlStreamReader reader. Parse part-list, attributes, pitch, duration, rest, chord, backup and forward. Track a measure cursor, reuse the preceding onset for chord members and use the furthest voice end for measure extent. Preserve pickup lengths. Report malformed input with part, measure and XML location.
-
-Test exact onsets, staff assignments and separate left, right and both-hand targets without loading CMidiFile or constructing CMidiEvent. This is the first implementation milestone.
-
-### 2. Connect practice, notation and playback
-
-- In Song.h and Song.cpp, let CSong own a loaded score and playback position alongside the existing MIDI loader. Validate a new score before replacing the current song. Bypass midiFileInfo and the MIDI event fan-out for MusicXML.
-- In Chord.cpp and TrackList.cpp, supply score-based practice targets and a part/staff selection path. Keep channel and average-pitch heuristics confined to MIDI. Store overrides by source part and staff in Settings.cpp.
-- In Score.h and Notation.cpp, accept written notes, rests and measure boundaries directly. Use written durations instead of estimating them from playback length. Reuse existing drawing primitives and document unsupported symbols.
-- In Conductor.cpp, separate target matching and scheduling from MIDI queue consumption. Use the score position for Follow You, speed changes, transposition, rewind and looping. Translate to device messages only at sound output.
-- Remove reliance on global CMidiFile resolution from shared timing calculations in Bar, Tempo, Chord, Conductor, Notation, Scroll and Draw. Pass song-specific timing explicitly. Test switching between scores and MIDI files with different resolutions.
-
-Acceptance requires opening the fixture, seeing the correct staves, practicing each hand, hearing accompaniment and looping without drift. Verify identical results with device output disabled.
-
-### 3. Cover common piano repertoire
-
-Add ties across measures, multiple voices, divisions changes, tuplets, key and meter changes, tempo directions, dynamics, pedal, simple repeats and numbered endings. Bound repeat traversal. Distinguish printed measure numbers from playback visits. Warn about unsupported playback instructions and reject files whose timing cannot be represented reliably.
-
-Test a pickup followed by a meter change, overlapping voices, repeated measures with different endings, tied notes across loop boundaries and simultaneous unisons. Use expected written positions and practice targets as the oracle.
-
-### 4. Package and expose the feature
-
-Add a maintained ZIP reader for .mxl. Resolve the score through META-INF/container.xml, bound decompression and read in memory. Reject unsafe archive paths and external XML resource loading. Cover malformed archives, missing root files and oversized input.
-
-Centralize supported extensions for QtWindow.cpp and Settings.cpp, covering command-line opening, the file dialog and book discovery. Verify the root element for generic .xml files. Preserve the source path for settings and history. Update CMake and pianobooster.pro, help and sample scores. Test Qt 5 and Qt 6 builds and run MIDI regression tests.
-
-## Estimate and review points
-
-Allow roughly 1–2 developer weeks for the reader and headless targets, 2–4 for interactive integration and 2–4 for repertoire coverage, packaging and regression testing. Revisit after the first playable score. The largest uncertainty is how much MIDI-specific timing and notation logic can be shared without changing existing MIDI behavior.
+See [the build instructions](../BUILD.md#musicxml-tests) for automated reader, practice and rendering checks.

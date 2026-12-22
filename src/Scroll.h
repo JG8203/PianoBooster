@@ -59,6 +59,7 @@ public:
         delete m_scrollQueue;
         delete m_notation;
     }
+    void setWritten(MusicXml::Session s) { m_notation->written = s; }
     void reset();
     void scrollDeltaTime(qint64 ticks);
     void transpose(int transpose);

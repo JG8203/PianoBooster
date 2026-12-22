@@ -71,6 +71,18 @@ public:
             scroll->transpose(semitones);
     }
 
+    void setWrittenClef(bool lower, bool bass) {
+        if (m_bassClef[lower] != bass) {
+            m_bassClef[lower] = bass;
+            forceCompileRedraw();
+        }
+    }
+    void setWritten(MusicXml::Session score) {
+        setWrittenClef(false, false);
+        setWrittenClef(true, true);
+        for (int i=0; i<arraySize(m_scroll); ++i)
+            m_scroll[i]->setWritten(i == 0 ? score : nullptr);
+    }
     void reset()
     {
         for (auto *const scroll : m_scroll)
@@ -141,6 +153,7 @@ protected:
 private:
     CRating* m_rating;
     CScroll* m_scroll[MAX_MIDI_CHANNELS];
+    bool m_bassClef[2] = {false, true};
     int m_activeScroll;
     GLuint m_scoreDisplayListId;
     GLuint m_stavesDisplayListId;

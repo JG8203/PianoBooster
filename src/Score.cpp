@@ -230,8 +230,11 @@ void CScore::drawScore()
         glNewList (m_scoreDisplayListId, GL_COMPILE_AND_EXECUTE);
             drColor (Cfg::staveColor());
 
-            drawSymbol(CSymbol(PB_SYMBOL_gClef, CStavePos(PB_PART_right, -1)), Cfg::clefX()); // The Treble Clef
-            drawSymbol(CSymbol(PB_SYMBOL_fClef, CStavePos(PB_PART_left, 1)), Cfg::clefX());
+            for (int lower = 0; lower < 2; ++lower) {
+                bool bass = m_bassClef[lower];
+                CStavePos position(lower ? PB_PART_left : PB_PART_right, bass ? 1 : -1);
+                drawSymbol(CSymbol(bass ? PB_SYMBOL_fClef : PB_SYMBOL_gClef, position), Cfg::clefX());
+            }
             drawKeySignature(CStavePos::getKeySignature());
             drawStaves(Cfg::staveStartX(), Cfg::scrollStartX());
         glEndList ();
